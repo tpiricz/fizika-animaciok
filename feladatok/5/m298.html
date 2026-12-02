@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M298 – Rugóval alátámasztott rúd</title>
+<style>
+  :root {
+    --bg: #fafaf7; --ink: #1c1c1a; --muted: #5f5f58; --line: #d9d8d0; --panel: #fff; --new: #fff3b8;
+    --blue: #1f5fbf; --orange: #c2570c; --purple: #a3268f; --green: #15803d; --red: #c0271d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 10px 14px; height: 100vh; display: flex; flex-direction: column; gap: 10px;
+         background: var(--bg); color: var(--ink); font: 17px/1.4 system-ui, sans-serif; }
+  #task { padding: 8px 14px; }
+  #task p { margin: 0; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  #left { min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  #stage { flex: 1; min-height: 0; }
+  #scene { display: block; width: 100%; height: 100%; touch-action: pan-y; }
+  #scene text { font-size: 15px; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
+  #task, #stage, #panel, #controlBox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  #controlBox summary { padding: 6px 14px; font-size: 15px; color: var(--muted); cursor: pointer; }
+
+  #panel { display: flex; flex-direction: column; min-height: 0; padding: 12px 18px; }
+  #body { flex: 1; min-height: 0; overflow-y: auto; font-family: "Latin Modern Roman", "STIX Two Text", Georgia, serif; font-size: clamp(15px, 2.9vh, 25px); }
+  #body p { margin: 0 0 .55em; }
+  #body h2 { margin: .3em 0 .25em; font: 600 1em system-ui, sans-serif; }
+  #body h2 .f { display: block; border-radius: 0; border-bottom: 1px solid var(--line); }
+  #body b { white-space: nowrap; }
+  .f { border-radius: 4px; padding: 1px 3px; transition: background-color .3s; }
+  .f.hidden { visibility: hidden; }
+  .f.new { background: var(--new); }
+  .blue { color: var(--blue); } .orange { color: var(--orange); } .purple { color: var(--purple); } .green { color: var(--green); } .red { color: var(--red); }
+  .frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; font-size: .82em; line-height: 1.15; }
+  .frac > :first-child { border-bottom: 1px solid currentColor; padding: 0 4px; }
+  .sqrt > span { border-top: 1px solid currentColor; padding: 0 2px; }
+
+  nav { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  nav button { flex: 1; }
+  #counter { color: var(--muted); font-size: 15px; white-space: nowrap; padding: 0 6px; }
+  button, select { font: inherit; padding: 5px 12px; border: 1px solid #a9a89e; border-radius: 6px; background: #f1f0ea; color: inherit; cursor: pointer; }
+  button:hover { background: #e6e5dc; }
+  button:disabled { opacity: .4; cursor: default; }
+  #next { background: var(--blue); border-color: var(--blue); color: #fff; }
+  #next:hover:not(:disabled) { background: #194f9f; }
+  :focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+
+  #controls { padding: 8px 14px; display: flex; flex-direction: column; gap: 6px; }
+  #controls:empty { display: none; }
+  #sliders { display: grid; gap: 6px 16px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  label { display: block; font-size: 15px; }
+  input[type=range] { width: 100%; display: block; }
+  #buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  #readout { font-variant-numeric: tabular-nums; font-size: 16px; min-height: 1.4em; }
+  #readout b { font-weight: 600; margin-right: 14px; white-space: nowrap; }
+
+  @media (max-width: 900px) {
+    body { height: auto; }
+    main { grid-template-columns: minmax(0, 1fr); }
+    #scene { height: auto; }
+    #body { overflow: visible; }
+  }
+</style>
+</head>
+<body>
+<header id="task">
+  <p><b>M298. feladat.</b> Egyik végén forgatható, egyenletes keresztmetszetű homogén rudat hosszának egynegyed részénél rugóval támasztunk alá. Ekkor a rugó összenyomódása 1,8 cm. A rendszer vízszintes. A rugó 50 N erő hatására nyomódik össze 1 cm-t. a) Mekkora a rúd tömege? b) Mekkora lenne a rugó összenyomódása, ha a rudat hosszának egyharmad részében támasztanánk alá?</p>
+</header>
+<main>
+  <div id="left">
+    <div id="stage"><svg id="scene" role="img"></svg></div>
+    <details id="controlBox">
+      <summary>Vezérlők</summary>
+    <section id="controls">
+      <div id="sliders"></div>
+      <div id="buttons">
+        <button id="play">▶ Lejátszás</button>
+        <select id="speed" aria-label="Lejátszási sebesség"></select>
+        <button id="reset">Eredeti adatok</button>
+      </div>
+      <div id="readout"></div>
+    </section>
+    </details>
+  </div>
+  <section id="panel">
+    <div id="body" aria-live="polite"></div>
+    <nav>
+      <button id="prev">← Előző</button>
+      <span id="counter"></span>
+      <button id="next">Következő →</button>
+    </nav>
+  </section>
+</main>
+
+<script>
+// ---------- Helpers for the problem block ----------
+const minus = s => s.replace('-', '−');
+const num = (x, d) => minus((Math.abs(x) < 0.5 * 10 ** -d ? 0 : x).toLocaleString('hu-HU', { minimumFractionDigits: d, maximumFractionDigits: d }));
+const short = x => minus(x.toLocaleString('hu-HU', { maximumFractionDigits: 3 }));
+const frac = (top, bottom) => `<span class="frac"><span>${top}</span><span>${bottom}</span></span>`;
+const sqrt = x => `<span class="sqrt">√<span>${x}</span></span>`;
+const f = (s, html) => `<span class="f" data-s="${s}">${html}</span>`;
+const DEG = Math.PI / 180;
+
+// ===== PROBLEM START: replace everything down to PROBLEM END for each problem =====
+const sub = (html, n = 1) => `<p style="padding-left:${n}em">${html}</p>`;
+const exact = (x, d) => Math.abs(x - Number(x.toFixed(d))) < 1e-9;
+const eq = (x, d) => exact(x, d) ? '=' : '≈';
+const g0 = 9.81;
+// D in N/cm and the compression in cm, so the forces come out in N.
+const Fr = p => p.D * p.dx;            // spring force at L/4
+const GG = p => Fr(p) * (1 / 4) / (1 / 2);  // G · L/2 = Fr · L/4
+const MM = p => GG(p) / g0;
+const Fr2 = p => GG(p) * (1 / 2) / (1 / 3); // Fr' · L/3 = G · L/2
+const DX2 = p => Fr2(p) / p.D;
+console.assert(Math.abs(MM({ D: 50, dx: 1.8 }) - 4.587) < 0.001 && Math.abs(DX2({ D: 50, dx: 1.8 }) - 1.35) < 1e-9, 'M298 végeredmény');
+
+function lbl(g, x, y, base, s, opts = {}) {
+  const el = g.text(x, y, base, { bold: true, size: 18, anchor: 'middle', ...opts });
+  if (s) {
+    const t = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+    t.setAttribute('dy', 5); t.setAttribute('style', 'font-size:13px'); t.textContent = s;
+    el.appendChild(t);
+  }
+}
+function force(g, x1, y1, x2, y2, color, base, s) {
+  const len = Math.hypot(x2 - x1, y2 - y1);
+  if (len < 6) return;
+  g.arrow(x1, y1, x2, y2, { color });
+  lbl(g, x2 + 18 * (x2 - x1) / len, y2 + 18 * (y2 - y1) / len + 6, base, s, { color });
+}
+
+// One setup: hinge at the left, the rod at height y, the spring at the fraction q of the rod, compressed by dx cm.
+function setup(g, y, q, dx, Fspring, G, show, tag, fr) {
+  const x0 = 110, Lp = 600, xs = x0 + q * Lp, xc = x0 + Lp / 2, h0 = 120, s = 20, k = 0.9;
+  const ground = y + h0 - dx * s;
+  g.text(30, y - 70, tag, { color: 'var(--ink)', bold: true, size: 20 });
+  // The hinge on a post.
+  g.path(`M${x0} ${y}L${x0 - 16} ${y + 34}L${x0 + 16} ${y + 34}Z`, { fill: '#e8e6dc', color: 'var(--ink)' });
+  g.line(x0 - 30, y + 34, x0 + 30, y + 34, { width: 2 });
+  // The spring, on the ground.
+  g.line(xs - 34, ground, xs + 34, ground, { width: 2 });
+  for (let i = -30; i <= 30; i += 12) g.line(xs + i, ground, xs + i - 10, ground + 12, { color: 'var(--muted)', width: 1 });
+  const n = 9, w = 13, top = y + 4, len = ground - top;
+  let d = `M${xs} ${ground}L${xs} ${ground - 6}`;
+  for (let i = 0; i < n; i++) d += `L${xs + (i % 2 ? -w : w)} ${ground - 6 - (i + 0.5) * (len - 12) / n}`;
+  d += `L${xs} ${top + 6}L${xs} ${top}`;
+  g.path(d, { color: 'var(--muted)', width: 2 });
+
+  g.line(x0, y, x0 + Lp, y, { color: '#8a8778', width: 8 });
+  g.circle(x0, y, 6, { fill: '#fff', stroke: 'var(--ink)', width: 3 });
+
+  force(g, xc, y, xc, y + G * k, 'var(--red)', 'G');
+  if (show.dx) {
+    // The free length of the spring, and the compression.
+    g.line(xs + 22, y - dx * s, xs + 58, y - dx * s, { color: 'var(--green)', width: 1.5, dash: '4 3' });
+    g.measure(xs + 48, y - dx * s, xs + 48, y, { color: 'var(--green)' });
+    lbl(g, xs + 78, y - dx * s / 2 + 2, 'Δx', show.dxSub, { color: 'var(--green)', size: 17 });
+  }
+  if (show.F) force(g, xs, y, xs, y - Fspring * k, 'var(--blue)', 'F', fr);
+  if (show.arms) {
+    g.measure(x0, y + 125, xs, y + 125, { color: 'var(--green)' });
+    g.text((x0 + xs) / 2, y + 119, q === 0.25 ? 'L/4' : 'L/3', { color: 'var(--green)', bold: true, anchor: 'middle' });
+    g.measure(x0, y + 160, xc, y + 160, { color: 'var(--green)' });
+    g.text((x0 + xc) / 2, y + 154, 'L/2', { color: 'var(--green)', bold: true, anchor: 'middle' });
+  }
+}
+
+const PAGE = {
+  alt: 'Egyik végén csuklós vízszintes rúd, alatta összenyomott rugó a rúd negyedénél, illetve harmadánál; a rúd súlya és a rugóerő nyilakkal.',
+  viewBox: '0 0 760 600',
+  time: null,
+  params: {
+    dx: { value: 1.8, min: 1.2, max: 2.4, step: 0.1, label: v => `Δx₁ = ${short(v)} cm` },
+    D: { value: 50, min: 40, max: 60, step: 2, label: v => `D = ${short(v)} N/cm` },
+  },
+
+  derivation: p => {
+    const fr = Fr(p), G = GG(p), m = MM(p), fr2 = Fr2(p), dx2 = DX2(p);
+    const Fr1 = '<span class="blue">F<sub>r</sub></span>', Fr2s = '<span class="blue">F<sub>r</sub>′</span>';
+    return `
+    <p>${f(1, `<span class="green">Δx<sub>1</sub> = ${short(p.dx)} cm, &nbsp; D = ${short(p.D)} N/cm, &nbsp; g = 9,81 m/s²</span>`)}</p>
+    <h2>${f(2, 'a)')}</h2>
+    <p>${f(2, `m = ${frac('G', 'g')}`)}${f(7, ` = ${frac(short(G), '9,81')} ${eq(m, 2)} <b>${num(m, 2)} kg</b>`)}</p>
+    ${sub(`${f(3, `<span class="red">G</span> · ${frac('L', '2')} = ${Fr1} · ${frac('L', '4')} ⇒ G = ${frac('F<sub>r</sub>', '2')}`)}${f(6, ` = ${frac(short(fr), '2')} = ${short(G)} N`)}`)}
+    ${sub(`${f(4, `${Fr1} = D · Δx<sub>1</sub>`)}${f(5, ` = ${short(p.D)} · ${short(p.dx)} = ${short(fr)} N`)}`, 2)}
+    <h2>${f(8, 'b)')}</h2>
+    <p>${f(8, `<span class="green">Δx<sub>2</sub></span> = ${frac('F<sub>r</sub>′', 'D')}`)}${f(11, ` = ${frac(short(fr2), short(p.D))} ${eq(dx2, 2)} <b>${num(dx2, 2)} cm</b>`)}</p>
+    ${sub(`${f(9, `${Fr2s} · ${frac('L', '3')} = G · ${frac('L', '2')} ⇒ F<sub>r</sub>′ = ${frac('3G', '2')}`)}${f(10, ` = ${short(fr2)} N`)}`)}`;
+  },
+
+  readout: (p, t, step) => [
+    ...(step >= 7 ? [[`m = ${num(MM(p), 2)} kg`, 'red']] : []),
+    ...(step >= 11 ? [[`Δx₂ = ${num(DX2(p), 2)} cm`, 'green']] : []),
+  ],
+
+  draw(g, p, t, step) {
+    setup(g, 160, 1 / 4, p.dx, Fr(p), GG(p), { dx: step >= 1, dxSub: '1', F: step >= 4, arms: step >= 3 }, 'a)', 'r');
+    if (step >= 8) setup(g, 425, 1 / 3, DX2(p), Fr2(p), GG(p), { dx: step >= 11, dxSub: '2', F: step >= 9, arms: step >= 9 }, 'b)', "r′");
+  },
+};
+// ===== PROBLEM END =====
+
+// ---------- Engine: shared by every page, no per-problem edits below this line ----------
+const $ = id => document.getElementById(id);
+const scene = $('scene'), hits = [], warnings = [];
+
+function makeG(root) {
+  const add = (tag, attrs, text) => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const k in attrs) if (attrs[k] !== undefined) el.setAttribute(k, attrs[k]);
+    if (text !== undefined) el.textContent = text;
+    root.appendChild(el);
+    return el;
+  };
+  const head = (x, y, angle, size = 9) => {
+    const at = a => `L${x + size * Math.cos(a)} ${y + size * Math.sin(a)}`;
+    return `M${x} ${y}${at(angle + Math.PI - 0.45)}M${x} ${y}${at(angle + Math.PI + 0.45)}`;
+  };
+  const g = {
+    line: (x1, y1, x2, y2, { color = 'var(--ink)', width = 1.5, dash } = {}) => add('line', { x1, y1, x2, y2, stroke: color, 'stroke-width': width, 'stroke-dasharray': dash }),
+    path: (d, { color = 'var(--ink)', width = 2, fill = 'none', dash } = {}) => add('path', { d, stroke: color, 'stroke-width': width, fill, 'stroke-dasharray': dash }),
+    rect: (x, y, w, h, { fill = 'var(--muted)', stroke, width = 2, rx = 2 } = {}) => add('rect', { x, y, width: w, height: h, rx, fill, stroke, 'stroke-width': stroke ? width : undefined }),
+    circle: (x, y, r, { fill = '#fff', stroke = 'var(--ink)', width = 2.5 } = {}) => add('circle', { cx: x, cy: y, r, fill, stroke, 'stroke-width': width }),
+    text: (x, y, text, { color = 'var(--muted)', anchor = 'start', bold = false, size } = {}) => add('text', { x, y, 'text-anchor': anchor, style: `fill:${color};font-weight:${bold ? 600 : 400}${size ? `;font-size:${size}px` : ''}` }, text),
+    // A vector; vanishes below 6 units, so a zero force or speed draws nothing.
+    arrow(x1, y1, x2, y2, { color = 'var(--ink)', width = 3, label } = {}) {
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      if (len < 6) return;
+      const a = Math.atan2(y2 - y1, x2 - x1);
+      g.path(`M${x1} ${y1}L${x2} ${y2}${head(x2, y2, a)}`, { color, width });
+      if (label) g.text(x2 + 14 * Math.cos(a), y2 + 14 * Math.sin(a) + 5, label, { color, bold: true, anchor: 'middle', size: 18 });
+    },
+    // A dimension line with two heads, for lengths and durations.
+    measure(x1, y1, x2, y2, { color = 'var(--green)', label, width = 2 } = {}) {
+      const a = Math.atan2(y2 - y1, x2 - x1);
+      g.path(`M${x1} ${y1}L${x2} ${y2}${head(x2, y2, a)}${head(x1, y1, a + Math.PI)}`, { color, width });
+      if (label) g.text((x1 + x2) / 2 - 8 * Math.sin(a), (y1 + y2) / 2 + 8 * Math.cos(a) - 2, label, { color, bold: true, anchor: 'middle' });
+    },
+    // A graph. Returns { sx, sy } to place marks on it. Dragging on it moves `drag`:
+    // a parameter name, or by default the time. Use fixed yMin/yMax, so a doubled quantity looks doubled.
+    plot({ x, y, w, h, xMin = 0, xMax, yMin, yMax, xTicks = [], yTicks = [], xLabelEvery = 1, xLabel, yLabel, color = 'var(--blue)', f: curve, at, drag = PAGE.time ? 'time' : null, samples = 300 }) {
+      const sx = v => x + (v - xMin) / (xMax - xMin) * w, sy = v => y + h - (v - yMin) / (yMax - yMin) * h;
+      const zero = yMin <= 0 && yMax >= 0 ? sy(0) : y + h;
+      xTicks.forEach((v, i) => {
+        g.line(sx(v), y, sx(v), y + h, { color: 'var(--line)', width: 1 });
+        if (i % xLabelEvery === 0) g.text(sx(v), y + h + 16, short(v), { anchor: 'middle' });
+      });
+      for (const v of yTicks) {
+        g.line(x, sy(v), x + w, sy(v), { color: 'var(--line)', width: 1 });
+        g.text(x - 6, sy(v) + 5, short(v), { anchor: 'end' });
+      }
+      g.line(x, zero, x + w, zero, { width: 1 });
+      g.line(x, y, x, y + h, { width: 1 });
+      if (xLabel) g.text(x + w - 4, zero - 6, xLabel, { anchor: 'end' });
+      if (yLabel) g.text(x + 6, y + 15, yLabel, { color, bold: true });
+      if (curve) {
+        let d = '';
+        for (let i = 0; i <= samples; i++) {
+          const v = xMin + i / samples * (xMax - xMin), val = curve(v);
+          if (val < yMin - 1e-9 || val > yMax + 1e-9) warnings.push(`${yLabel || 'curve'} leaves its plot: ${val}`);
+          d += `${i ? 'L' : 'M'}${sx(v).toFixed(1)} ${sy(val).toFixed(1)}`;
+        }
+        g.path(d, { color, width: 2.5 });
+        if (at !== undefined) {
+          g.line(sx(at), y, sx(at), y + h, { dash: '3 3', width: 1 });
+          g.circle(sx(at), sy(curve(at)), 6, { fill: color, stroke: '#fff', width: 2 });
+        }
+      }
+      if (drag) hits.push({ x, y, w, h, xMin, xMax, drag });
+      return { sx, sy };
+    },
+  };
+  return g;
+}
+
+const names = Object.keys(PAGE.params || {});
+const initial = () => Object.fromEntries(names.map(n => [n, PAGE.params[n].value]));
+let p = initial(), t = 0, step = 0, playing = false, lastFrame = 0, dragging = null, timeInput = null;
+const LAST_STEP = Math.max(0, ...[...PAGE.derivation(p).matchAll(/data-s="(\d+)"/g)].map(m => Number(m[1])));
+const sliders = {};
+
+scene.setAttribute('viewBox', PAGE.viewBox || '0 0 760 600');
+scene.setAttribute('aria-label', PAGE.alt || '');
+
+function addSlider(text, attrs, onInput) {
+  const label = document.createElement('label'), span = document.createElement('span'), input = document.createElement('input');
+  span.textContent = text;
+  input.type = 'range';
+  Object.assign(input, attrs);
+  input.oninput = () => onInput(Number(input.value));
+  label.append(span, input);
+  $('sliders').append(label);
+  return { input, span };
+}
+if (PAGE.time) timeInput = addSlider('Idő: t', { min: 0, max: PAGE.time.max, step: PAGE.time.step || PAGE.time.max / 400 }, v => { setPlaying(false); t = v; render(); }).input;
+for (const n of names) {
+  const { min, max, step: s } = PAGE.params[n];
+  sliders[n] = addSlider('', { min, max, step: s }, v => setParam(n, v));
+}
+if (PAGE.time) for (const s of PAGE.time.speeds || [1]) $('speed').add(new Option(`${String(s).replace('.', ',')}×`, s));
+else { $('play').hidden = $('speed').hidden = true; }
+$('reset').hidden = !names.length;
+if (!PAGE.time && !names.length) $('controlBox').hidden = true;
+
+function render() {
+  scene.replaceChildren();
+  hits.length = 0;
+  PAGE.draw(makeG(scene), p, t, step);
+  if (timeInput) timeInput.value = t;
+  $('readout').innerHTML = (PAGE.readout ? PAGE.readout(p, t, step) : []).map(([text, color = 'ink']) => `<b style="color:var(--${color})">${text}</b>`).join('');
+}
+
+function renderStep() {
+  for (const n of names) { sliders[n].span.textContent = PAGE.params[n].label(p[n]); sliders[n].input.value = p[n]; }
+  $('counter').textContent = `${step + 1} / ${LAST_STEP + 1}`;
+  $('body').innerHTML = PAGE.derivation(p);
+  for (const el of $('body').querySelectorAll('.f')) {
+    const s = Number(el.dataset.s);
+    el.classList.toggle('hidden', s > step);
+    el.classList.toggle('new', s === step);
+  }
+  $('prev').disabled = step === 0;
+  $('next').disabled = step === LAST_STEP;
+  render();
+}
+
+function goTo(s) {
+  step = Math.max(0, Math.min(LAST_STEP, s));
+  history.replaceState(null, '', `#${step + 1}`);
+  const jump = PAGE.jumpTo && PAGE.jumpTo[step];
+  if (jump && PAGE.time) { setPlaying(false); t = jump(p); }
+  renderStep();
+}
+
+function setParam(n, v) { p = { ...p, [n]: v }; renderStep(); }
+function reset() { p = initial(); renderStep(); }
+
+function setPlaying(on) {
+  playing = on;
+  $('play').textContent = on ? '⏸ Szünet' : '▶ Lejátszás';
+  if (on) { lastFrame = performance.now(); requestAnimationFrame(frame); }
+}
+
+function frame(now) {
+  if (!playing) return;
+  // rAF's timestamp can predate the performance.now() taken when play was pressed.
+  t = (t + Math.max(0, now - lastFrame) / 1000 * Number($('speed').value)) % PAGE.time.max;
+  lastFrame = now;
+  render();
+  requestAnimationFrame(frame);
+}
+
+$('prev').onclick = () => goTo(step - 1);
+$('next').onclick = () => goTo(step + 1);
+$('play').onclick = () => setPlaying(!playing);
+$('reset').onclick = reset;
+
+const toSvg = e => new DOMPoint(e.clientX, e.clientY).matrixTransform(scene.getScreenCTM().inverse());
+const hitAt = pt => hits.find(h => pt.x >= h.x && pt.x <= h.x + h.w && pt.y >= h.y && pt.y <= h.y + h.h);
+function applyDrag(e) {
+  const d = dragging, raw = d.xMin + (toSvg(e).x - d.x) / d.w * (d.xMax - d.xMin), v = Math.min(d.xMax, Math.max(d.xMin, raw));
+  if (d.drag === 'time') { setPlaying(false); t = v; render(); return; }
+  const { min, max, step: s } = PAGE.params[d.drag];
+  setParam(d.drag, Math.min(max, Math.max(min, Number((min + Math.round((v - min) / s) * s).toFixed(6)))));
+}
+scene.addEventListener('pointerdown', e => {
+  dragging = hitAt(toSvg(e)) || null;
+  if (dragging) { scene.setPointerCapture(e.pointerId); applyDrag(e); }
+});
+scene.addEventListener('pointermove', e => {
+  if (dragging) applyDrag(e);
+  else scene.style.cursor = hitAt(toSvg(e)) ? 'ew-resize' : '';
+});
+scene.addEventListener('pointerup', () => { dragging = null; });
+scene.addEventListener('pointercancel', () => { dragging = null; });
+
+// Drop focus after mouse use, so the arrow keys go back to stepping instead of moving the slider.
+document.addEventListener('pointerup', e => { if (e.target.matches('input[type=range], summary')) e.target.blur(); });
+$('speed').onchange = e => e.target.blur();
+
+document.addEventListener('keydown', e => {
+  const typing = e.target.matches('input, select');
+  if (e.key === 'ArrowRight' && !typing) goTo(step + 1);
+  else if (e.key === 'ArrowLeft' && !typing) goTo(step - 1);
+  else if (e.key === ' ' && !typing && !e.target.matches('button, summary') && PAGE.time) { e.preventDefault(); setPlaying(!playing); }
+});
+
+goTo((parseInt(location.hash.slice(1), 10) || 1) - 1);
+</script>
+</body>
+</html>

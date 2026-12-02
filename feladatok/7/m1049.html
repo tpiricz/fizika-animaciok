@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M1049 – Vezeték méretezése</title>
+<style>
+  :root {
+    --bg: #fafaf7; --ink: #1c1c1a; --muted: #5f5f58; --line: #d9d8d0; --panel: #fff; --new: #fff3b8;
+    --blue: #1f5fbf; --orange: #c2570c; --purple: #a3268f; --green: #15803d; --red: #c0271d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 10px 14px; height: 100vh; display: flex; flex-direction: column; gap: 10px;
+         background: var(--bg); color: var(--ink); font: 17px/1.4 system-ui, sans-serif; }
+  #task { padding: 8px 14px; }
+  #task p { margin: 0; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  #left { min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  #stage { flex: 1; min-height: 0; }
+  #scene { display: block; width: 100%; height: 100%; touch-action: pan-y; }
+  #scene text { font-size: 15px; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
+  #task, #stage, #panel, #controlBox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  #controlBox summary { padding: 6px 14px; font-size: 15px; color: var(--muted); cursor: pointer; }
+
+  #panel { display: flex; flex-direction: column; min-height: 0; padding: 12px 18px; }
+  #body { flex: 1; min-height: 0; overflow-y: auto; font-family: "Latin Modern Roman", "STIX Two Text", Georgia, serif; font-size: clamp(15px, 2.9vh, 25px); }
+  #body p { margin: 0 0 .55em; }
+  #body h2 { margin: .3em 0 .25em; font: 600 1em system-ui, sans-serif; }
+  #body h2 .f { display: block; border-radius: 0; border-bottom: 1px solid var(--line); }
+  #body b { white-space: nowrap; }
+  .f { border-radius: 4px; padding: 1px 3px; transition: background-color .3s; }
+  .f.hidden { visibility: hidden; }
+  .f.new { background: var(--new); }
+  .blue { color: var(--blue); } .orange { color: var(--orange); } .purple { color: var(--purple); } .green { color: var(--green); } .red { color: var(--red); }
+  .frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; font-size: .82em; line-height: 1.15; }
+  .frac > :first-child { border-bottom: 1px solid currentColor; padding: 0 4px; }
+  .sqrt > span { border-top: 1px solid currentColor; padding: 0 2px; }
+
+  nav { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  nav button { flex: 1; }
+  #counter { color: var(--muted); font-size: 15px; white-space: nowrap; padding: 0 6px; }
+  button, select { font: inherit; padding: 5px 12px; border: 1px solid #a9a89e; border-radius: 6px; background: #f1f0ea; color: inherit; cursor: pointer; }
+  button:hover { background: #e6e5dc; }
+  button:disabled { opacity: .4; cursor: default; }
+  #next { background: var(--blue); border-color: var(--blue); color: #fff; }
+  #next:hover:not(:disabled) { background: #194f9f; }
+  :focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+
+  #controls { padding: 8px 14px; display: flex; flex-direction: column; gap: 6px; }
+  #controls:empty { display: none; }
+  #sliders { display: grid; gap: 6px 16px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  label { display: block; font-size: 15px; }
+  input[type=range] { width: 100%; display: block; }
+  #buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  #readout { font-variant-numeric: tabular-nums; font-size: 16px; min-height: 1.4em; }
+  #readout b { font-weight: 600; margin-right: 14px; white-space: nowrap; }
+
+  @media (max-width: 900px) {
+    body { height: auto; }
+    main { grid-template-columns: minmax(0, 1fr); }
+    #scene { height: auto; }
+    #body { overflow: visible; }
+  }
+</style>
+</head>
+<body>
+<header id="task">
+  <p><b>M1049. feladat.</b> Mekkorának kell választanunk a rézhuzal átmérőjét ahhoz, hogy a feszültségesés 1 km hosszú huzalon 1 A esetén se legyen nagyobb mint 10 V?</p>
+</header>
+<main>
+  <div id="left">
+    <div id="stage"><svg id="scene" role="img"></svg></div>
+    <details id="controlBox">
+      <summary>Vezérlők</summary>
+    <section id="controls">
+      <div id="sliders"></div>
+      <div id="buttons">
+        <button id="play">▶ Lejátszás</button>
+        <select id="speed" aria-label="Lejátszási sebesség"></select>
+        <button id="reset">Eredeti adatok</button>
+      </div>
+      <div id="readout"></div>
+    </section>
+    </details>
+  </div>
+  <section id="panel">
+    <div id="body" aria-live="polite"></div>
+    <nav>
+      <button id="prev">← Előző</button>
+      <span id="counter"></span>
+      <button id="next">Következő →</button>
+    </nav>
+  </section>
+</main>
+
+<script>
+// ---------- Helpers for the problem block ----------
+const minus = s => s.replace('-', '−');
+const num = (x, d) => minus((Math.abs(x) < 0.5 * 10 ** -d ? 0 : x).toLocaleString('hu-HU', { minimumFractionDigits: d, maximumFractionDigits: d }));
+const short = x => minus(x.toLocaleString('hu-HU', { maximumFractionDigits: 3 }));
+const frac = (top, bottom) => `<span class="frac"><span>${top}</span><span>${bottom}</span></span>`;
+const sqrt = x => `<span class="sqrt">√<span>${x}</span></span>`;
+const f = (s, html) => `<span class="f" data-s="${s}">${html}</span>`;
+const DEG = Math.PI / 180;
+
+// ===== PROBLEM START: replace everything down to PROBLEM END for each problem =====
+// ---- Shared helpers of the electricity sets ----
+const sub = (html, n = 1) => `<p style="padding-left:${n}em">${html}</p>`;
+const exact = (x, d) => Math.abs(x - Number(x.toFixed(d))) < 1e-9 * Math.max(1, Math.abs(x));
+const eq = (x, d) => (exact(x, d) ? '=' : '≈');
+const mant = x => { const e = Math.floor(Math.log10(Math.abs(x))); return [x / 10 ** e, e]; };
+// 4,32 · 10⁵ style, with at most d decimals in the mantissa.
+const sci = (x, d = 2) => {
+  if (x === 0) return '0';
+  let [m, e] = mant(x);
+  if (Math.abs(Number(m.toFixed(d))) >= 10) { m /= 10; e += 1; }
+  const ms = minus(m.toLocaleString('hu-HU', { maximumFractionDigits: d }));
+  if (e === 0) return ms;
+  const pw = `10<sup>${minus(String(e))}</sup>`;
+  return ms === '1' ? pw : `${ms} · ${pw}`;
+};
+const sciEq = (x, d = 2) => (exact(mant(x)[0], d) ? '=' : '≈');
+
+// An SVG label with an optional subscript and trailing text: R₁ = 10 Ω.
+function lbl(g, x, y, base, s, opts = {}) {
+  const { after, ...rest } = opts;
+  const el = g.text(x, y, base, { bold: true, size: 18, anchor: 'middle', ...rest });
+  const span = (text, dy, size) => {
+    const t = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+    t.setAttribute('dy', dy);
+    if (size) t.setAttribute('style', `font-size:${size}px`);
+    t.textContent = text;
+    el.appendChild(t);
+  };
+  if (s) span(s, 5, 13);
+  if (after) span(after, s ? -5 : 0);
+  return el;
+}
+
+// ---- Circuit symbols ----
+const wire = (g, pts, color = 'var(--ink)', width = 2) => g.path(pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join(''), { color, width });
+const node = (g, x, y) => g.circle(x, y, 4.5, { fill: 'var(--ink)', stroke: 'none' });
+// A resistor box centred between two points on a horizontal or vertical wire.
+function resistor(g, x1, y1, x2, y2, { len = 54, wid = 20, color = 'var(--ink)', fill = '#fff', name, s, value, lcolor = 'var(--green)', side = -1 } = {}) {
+  const horiz = Math.abs(x2 - x1) >= Math.abs(y2 - y1), cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+  if (horiz) {
+    const d = Math.sign(x2 - x1) || 1;
+    g.line(x1, y1, cx - d * len / 2, cy, { width: 2 }); g.line(cx + d * len / 2, cy, x2, y2, { width: 2 });
+    g.rect(cx - len / 2, cy - wid / 2, len, wid, { fill, stroke: color, width: 2.5 });
+  } else {
+    const d = Math.sign(y2 - y1) || 1;
+    g.line(x1, y1, cx, cy - d * len / 2, { width: 2 }); g.line(cx, cy + d * len / 2, x2, y2, { width: 2 });
+    g.rect(cx - wid / 2, cy - len / 2, wid, len, { fill, stroke: color, width: 2.5 });
+  }
+  const text = [name, s, value === undefined ? undefined : (name ? ` = ${value}` : value)];
+  if (name === undefined && value === undefined) return;
+  const o = { color: lcolor, size: 16, after: text[2] && name ? text[2] : undefined };
+  const base = name || value;
+  if (horiz) lbl(g, cx, side < 0 ? cy - wid / 2 - 8 : cy + wid / 2 + 20, base, name ? s : undefined, o);
+  else lbl(g, cx + side * (wid / 2 + 8), cy + 6, base, name ? s : undefined, { ...o, anchor: side < 0 ? 'end' : 'start' });
+}
+// A battery: the long plate is +. `dir` is the direction of the wire: 'h' or 'v'; `plus` = -1 puts + left/up.
+function battery(g, x, y, { dir = 'v', plus = -1, label, lcolor = 'var(--green)' } = {}) {
+  if (dir === 'v') {
+    g.rect(x - 22, y - 9, 44, 18, { fill: 'var(--panel)', stroke: 'none' });
+    g.line(x - 20, y + plus * 5, x + 20, y + plus * 5, { width: 2.5 });
+    g.line(x - 10, y - plus * 5, x + 10, y - plus * 5, { width: 6 });
+    if (label) g.text(x - 28, y + 6, label, { color: lcolor, bold: true, anchor: 'end', size: 17 });
+  } else {
+    g.rect(x - 9, y - 22, 18, 44, { fill: 'var(--panel)', stroke: 'none' });
+    g.line(x + plus * 5, y - 20, x + plus * 5, y + 20, { width: 2.5 });
+    g.line(x - plus * 5, y - 10, x - plus * 5, y + 10, { width: 6 });
+    if (label) g.text(x, y - 30, label, { color: lcolor, bold: true, anchor: 'middle', size: 17 });
+  }
+}
+function meter(g, x, y, letter, { color = 'var(--ink)', reading } = {}) {
+  g.circle(x, y, 17, { fill: '#fff', stroke: color, width: 2.5 });
+  g.text(x, y + 6, letter, { color, bold: true, anchor: 'middle', size: 18 });
+  if (reading) g.text(x, y + 40, reading, { color, bold: true, anchor: 'middle', size: 17 });
+}
+// Charge carriers drifting along a polyline; `shift` (px) grows with time.
+function dots(g, pts, shift, { color = 'var(--orange)', gap = 34, r = 3.5 } = {}) {
+  const segs = [];
+  let L = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [x1, y1] = pts[i - 1], [x2, y2] = pts[i], l = Math.hypot(x2 - x1, y2 - y1);
+    segs.push([x1, y1, x2, y2, L, l]);
+    L += l;
+  }
+  if (!(L > 0) || !isFinite(shift)) return;
+  for (let s = ((shift % gap) + gap) % gap; s < L; s += gap) {
+    const q = segs.find(c => s <= c[4] + c[5]), k = (s - q[4]) / q[5];
+    g.circle(q[0] + k * (q[2] - q[0]), q[1] + k * (q[3] - q[1]), r, { fill: color, stroke: 'none' });
+  }
+}
+// A charged ball with its sign.
+function charge(g, x, y, r, sign = '+', name, s) {
+  const neg = sign === '−';
+  g.circle(x, y, r, { fill: neg ? '#dde8f8' : '#fbe1de', stroke: neg ? 'var(--blue)' : 'var(--red)', width: 2.5 });
+  g.text(x, y + 7, sign, { color: neg ? 'var(--blue)' : 'var(--red)', anchor: 'middle', bold: true, size: 22 });
+  if (name) lbl(g, x, y - r - 10, name, s, { color: 'var(--green)', size: 17 });
+}
+// Path of a curve over [a, b] in plot coordinates, only where it stays inside [yMin, yMax].
+function curvePath(pl, fn, a, b, yMin, yMax, n = 200) {
+  let d = '', pen = false;
+  for (let i = 0; i <= n; i++) {
+    const x = a + (b - a) * i / n, y = fn(x);
+    if (!(y >= yMin - 1e-9 && y <= yMax + 1e-9)) { pen = false; continue; }
+    d += `${pen ? 'L' : 'M'}${pl.sx(x).toFixed(1)} ${pl.sy(y).toFixed(1)}`;
+    pen = true;
+  }
+  return d || 'M0 0';
+}
+
+const RHO = 0.0175;                     // Ω·mm²/m
+const Rmax = p => p.U / p.I;
+const Amin = p => RHO * p.l / Rmax(p);  // mm²
+const Dmin = p => Math.sqrt(4 * Amin(p) / Math.PI);
+const drop = (p, d) => p.I * RHO * p.l / (d * d * Math.PI / 4);
+console.assert(Math.abs(Dmin({ l: 1000, I: 1, U: 10 }) - 1.4927) < 1e-4, 'M1049 végeredmény');
+
+const PAGE = {
+  alt: 'Hosszú rézhuzal a rajta folyó árammal, mellette a keresztmetszete az átmérővel; alatta a feszültségesés az átmérő függvényében, a 10 V-os határral.',
+  viewBox: '0 0 760 600',
+  time: null,
+  params: {
+    l: { value: 1000, min: 500, max: 1500, step: 100, label: v => `l = ${short(v)} m` },
+    I: { value: 1, min: 0.5, max: 1.5, step: 0.1, label: v => `I = ${short(v)} A` },
+    U: { value: 10, min: 5, max: 20, step: 1, label: v => `Uₘₐₓ = ${short(v)} V` },
+  },
+
+  derivation: p => {
+    const R = Rmax(p), A = Amin(p), d = Dmin(p);
+    return `
+    <p>${f(1, `<span class="green">ρ = 0,0175 ${frac('Ω·mm²', 'm')}, &nbsp; l = ${short(p.l)} m, &nbsp; I = ${short(p.I)} A, &nbsp; U<sub>max</sub> = ${short(p.U)} V</span>`)}</p>
+    <p>${f(2, `<span class="blue">d<sub>min</sub></span> = ${sqrt(frac('4A<sub>min</sub>', 'π'))}`)}${f(7, ` = ${sqrt(frac(`4 · ${short(A)}`, 'π'))} ≈ <b>${num(d, 2)} mm</b>`)}</p>
+    ${sub(`${f(3, `A<sub>min</sub> = ρ · ${frac('l', 'R<sub>max</sub>')}`)}${f(6, ` = 0,0175 · ${frac(short(p.l), short(R))} ${eq(A, 3)} ${short(A)} mm²`)}`)}
+    ${sub(`${f(4, `R<sub>max</sub> = ${frac('U<sub>max</sub>', 'I')}`)}${f(5, ` = ${frac(short(p.U), short(p.I))} ${eq(R, 3)} ${short(R)} Ω`)}`, 2)}`;
+  },
+
+  readout: (p, t, step) => (step >= 7 ? [[`d<sub>min</sub> ≈ ${num(Dmin(p), 2)} mm`, 'blue']] : []),
+
+  draw(g, p, t, step) {
+    const y = 95;
+    g.rect(40, y - 16, 520, 32, { fill: '#f2d6bf', stroke: '#b5651d', width: 1.5, rx: 16 });
+    dots(g, [[52, y], [548, y]], 0, { gap: 30, color: 'var(--orange)' });
+    g.arrow(250, y + 34, 350, y + 34, { color: 'var(--orange)' });
+    g.text(300, y + 60, `I = ${short(p.I)} A`, { color: 'var(--orange)', bold: true, anchor: 'middle', size: 17 });
+    g.measure(40, y - 36, 560, y - 36, { color: 'var(--green)' });
+    g.text(300, y - 46, `l = ${short(p.l)} m`, { color: 'var(--green)', bold: true, anchor: 'middle', size: 17 });
+    if (step >= 1) {
+      g.text(40, 205, `U ≤ ${short(p.U)} V`, { color: 'var(--green)', bold: true, size: 17 });
+      g.line(40, 180, 40, 125, { color: 'var(--green)', dash: '3 3', width: 1 });
+    }
+    // The cross-section, 35 px per mm.
+    const cx = 640, cy = 250, d = Dmin(p);
+    g.line(560, y, cx, cy - 60, { color: 'var(--muted)', width: 1, dash: '3 4' });
+    if (step >= 2) {
+      g.circle(cx, cy, d * 35 / 2, { fill: '#f2d6bf', stroke: '#b5651d', width: 2 });
+      g.measure(cx - d * 35 / 2, cy, cx + d * 35 / 2, cy, { color: 'var(--blue)', width: 1.8 });
+      g.text(cx, cy + d * 35 / 2 + 24, step >= 7 ? `d ≈ ${num(d, 2)} mm` : 'd = ?', { color: 'var(--blue)', bold: true, anchor: 'middle', size: 17 });
+    }
+
+    if (step >= 2) {
+      const yMax = 25, pl = g.plot({ x: 90, y: 395, w: 430, h: 165, xMax: 3.5, yMin: 0, yMax, xTicks: [0.5, 1, 1.5, 2, 2.5, 3, 3.5], yTicks: [5, 10, 15, 20, 25], xLabelEvery: 2, yLabel: 'ΔU (V)', color: 'var(--blue)', drag: null });
+      g.text(pl.sx(3.5), pl.sy(0) + 36, 'd (mm)', { anchor: 'end' });
+      g.path(curvePath(pl, x => drop(p, x), 0.05, 3.5, 0, yMax), { color: 'var(--blue)', width: 2.5 });
+      g.line(pl.sx(0), pl.sy(p.U), pl.sx(3.5), pl.sy(p.U), { color: 'var(--green)', dash: '6 4', width: 1.5 });
+      if (step >= 7) {
+        g.line(pl.sx(d), pl.sy(p.U), pl.sx(d), pl.sy(0), { color: 'var(--blue)', dash: '4 3', width: 1.5 });
+        g.circle(pl.sx(d), pl.sy(p.U), 7, { fill: 'var(--blue)', stroke: '#fff', width: 2 });
+      }
+    }
+  },
+};
+// ===== PROBLEM END =====
+
+// ---------- Engine: shared by every page, no per-problem edits below this line ----------
+const $ = id => document.getElementById(id);
+const scene = $('scene'), hits = [], warnings = [];
+
+function makeG(root) {
+  const add = (tag, attrs, text) => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const k in attrs) if (attrs[k] !== undefined) el.setAttribute(k, attrs[k]);
+    if (text !== undefined) el.textContent = text;
+    root.appendChild(el);
+    return el;
+  };
+  const head = (x, y, angle, size = 9) => {
+    const at = a => `L${x + size * Math.cos(a)} ${y + size * Math.sin(a)}`;
+    return `M${x} ${y}${at(angle + Math.PI - 0.45)}M${x} ${y}${at(angle + Math.PI + 0.45)}`;
+  };
+  const g = {
+    line: (x1, y1, x2, y2, { color = 'var(--ink)', width = 1.5, dash } = {}) => add('line', { x1, y1, x2, y2, stroke: color, 'stroke-width': width, 'stroke-dasharray': dash }),
+    path: (d, { color = 'var(--ink)', width = 2, fill = 'none', dash } = {}) => add('path', { d, stroke: color, 'stroke-width': width, fill, 'stroke-dasharray': dash }),
+    rect: (x, y, w, h, { fill = 'var(--muted)', stroke, width = 2, rx = 2 } = {}) => add('rect', { x, y, width: w, height: h, rx, fill, stroke, 'stroke-width': stroke ? width : undefined }),
+    circle: (x, y, r, { fill = '#fff', stroke = 'var(--ink)', width = 2.5 } = {}) => add('circle', { cx: x, cy: y, r, fill, stroke, 'stroke-width': width }),
+    text: (x, y, text, { color = 'var(--muted)', anchor = 'start', bold = false, size } = {}) => add('text', { x, y, 'text-anchor': anchor, style: `fill:${color};font-weight:${bold ? 600 : 400}${size ? `;font-size:${size}px` : ''}` }, text),
+    // A vector; vanishes below 6 units, so a zero force or speed draws nothing.
+    arrow(x1, y1, x2, y2, { color = 'var(--ink)', width = 3, label } = {}) {
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      if (len < 6) return;
+      const a = Math.atan2(y2 - y1, x2 - x1);
+      g.path(`M${x1} ${y1}L${x2} ${y2}${head(x2, y2, a)}`, { color, width });
+      if (label) g.text(x2 + 14 * Math.cos(a), y2 + 14 * Math.sin(a) + 5, label, { color, bold: true, anchor: 'middle', size: 18 });
+    },
+    // A dimension line with two heads, for lengths and durations.
+    measure(x1, y1, x2, y2, { color = 'var(--green)', label, width = 2 } = {}) {
+      const a = Math.atan2(y2 - y1, x2 - x1);
+      g.path(`M${x1} ${y1}L${x2} ${y2}${head(x2, y2, a)}${head(x1, y1, a + Math.PI)}`, { color, width });
+      if (label) g.text((x1 + x2) / 2 - 8 * Math.sin(a), (y1 + y2) / 2 + 8 * Math.cos(a) - 2, label, { color, bold: true, anchor: 'middle' });
+    },
+    // A graph. Returns { sx, sy } to place marks on it. Dragging on it moves `drag`:
+    // a parameter name, or by default the time. Use fixed yMin/yMax, so a doubled quantity looks doubled.
+    plot({ x, y, w, h, xMin = 0, xMax, yMin, yMax, xTicks = [], yTicks = [], xLabelEvery = 1, xLabel, yLabel, color = 'var(--blue)', f: curve, at, drag = PAGE.time ? 'time' : null, samples = 300 }) {
+      const sx = v => x + (v - xMin) / (xMax - xMin) * w, sy = v => y + h - (v - yMin) / (yMax - yMin) * h;
+      const zero = yMin <= 0 && yMax >= 0 ? sy(0) : y + h;
+      xTicks.forEach((v, i) => {
+        g.line(sx(v), y, sx(v), y + h, { color: 'var(--line)', width: 1 });
+        if (i % xLabelEvery === 0) g.text(sx(v), y + h + 16, short(v), { anchor: 'middle' });
+      });
+      for (const v of yTicks) {
+        g.line(x, sy(v), x + w, sy(v), { color: 'var(--line)', width: 1 });
+        g.text(x - 6, sy(v) + 5, short(v), { anchor: 'end' });
+      }
+      g.line(x, zero, x + w, zero, { width: 1 });
+      g.line(x, y, x, y + h, { width: 1 });
+      if (xLabel) g.text(x + w - 4, zero - 6, xLabel, { anchor: 'end' });
+      if (yLabel) g.text(x + 6, y + 15, yLabel, { color, bold: true });
+      if (curve) {
+        let d = '';
+        for (let i = 0; i <= samples; i++) {
+          const v = xMin + i / samples * (xMax - xMin), val = curve(v);
+          if (val < yMin - 1e-9 || val > yMax + 1e-9) warnings.push(`${yLabel || 'curve'} leaves its plot: ${val}`);
+          d += `${i ? 'L' : 'M'}${sx(v).toFixed(1)} ${sy(val).toFixed(1)}`;
+        }
+        g.path(d, { color, width: 2.5 });
+        if (at !== undefined) {
+          g.line(sx(at), y, sx(at), y + h, { dash: '3 3', width: 1 });
+          g.circle(sx(at), sy(curve(at)), 6, { fill: color, stroke: '#fff', width: 2 });
+        }
+      }
+      if (drag) hits.push({ x, y, w, h, xMin, xMax, drag });
+      return { sx, sy };
+    },
+  };
+  return g;
+}
+
+const names = Object.keys(PAGE.params || {});
+const initial = () => Object.fromEntries(names.map(n => [n, PAGE.params[n].value]));
+let p = initial(), t = 0, step = 0, playing = false, lastFrame = 0, dragging = null, timeInput = null;
+const LAST_STEP = Math.max(0, ...[...PAGE.derivation(p).matchAll(/data-s="(\d+)"/g)].map(m => Number(m[1])));
+const sliders = {};
+
+scene.setAttribute('viewBox', PAGE.viewBox || '0 0 760 600');
+scene.setAttribute('aria-label', PAGE.alt || '');
+
+function addSlider(text, attrs, onInput) {
+  const label = document.createElement('label'), span = document.createElement('span'), input = document.createElement('input');
+  span.textContent = text;
+  input.type = 'range';
+  Object.assign(input, attrs);
+  input.oninput = () => onInput(Number(input.value));
+  label.append(span, input);
+  $('sliders').append(label);
+  return { input, span };
+}
+if (PAGE.time) timeInput = addSlider('Idő: t', { min: 0, max: PAGE.time.max, step: PAGE.time.step || PAGE.time.max / 400 }, v => { setPlaying(false); t = v; render(); }).input;
+for (const n of names) {
+  const { min, max, step: s } = PAGE.params[n];
+  sliders[n] = addSlider('', { min, max, step: s }, v => setParam(n, v));
+}
+if (PAGE.time) for (const s of PAGE.time.speeds || [1]) $('speed').add(new Option(`${String(s).replace('.', ',')}×`, s));
+else { $('play').hidden = $('speed').hidden = true; }
+$('reset').hidden = !names.length;
+if (!PAGE.time && !names.length) $('controlBox').hidden = true;
+
+function render() {
+  scene.replaceChildren();
+  hits.length = 0;
+  PAGE.draw(makeG(scene), p, t, step);
+  if (timeInput) timeInput.value = t;
+  $('readout').innerHTML = (PAGE.readout ? PAGE.readout(p, t, step) : []).map(([text, color = 'ink']) => `<b style="color:var(--${color})">${text}</b>`).join('');
+}
+
+function renderStep() {
+  for (const n of names) { sliders[n].span.textContent = PAGE.params[n].label(p[n]); sliders[n].input.value = p[n]; }
+  $('counter').textContent = `${step + 1} / ${LAST_STEP + 1}`;
+  $('body').innerHTML = PAGE.derivation(p);
+  for (const el of $('body').querySelectorAll('.f')) {
+    const s = Number(el.dataset.s);
+    el.classList.toggle('hidden', s > step);
+    el.classList.toggle('new', s === step);
+  }
+  $('prev').disabled = step === 0;
+  $('next').disabled = step === LAST_STEP;
+  render();
+}
+
+function goTo(s) {
+  step = Math.max(0, Math.min(LAST_STEP, s));
+  history.replaceState(null, '', `#${step + 1}`);
+  const jump = PAGE.jumpTo && PAGE.jumpTo[step];
+  if (jump && PAGE.time) { setPlaying(false); t = jump(p); }
+  renderStep();
+}
+
+function setParam(n, v) { p = { ...p, [n]: v }; renderStep(); }
+function reset() { p = initial(); renderStep(); }
+
+function setPlaying(on) {
+  playing = on;
+  $('play').textContent = on ? '⏸ Szünet' : '▶ Lejátszás';
+  if (on) { lastFrame = performance.now(); requestAnimationFrame(frame); }
+}
+
+function frame(now) {
+  if (!playing) return;
+  // rAF's timestamp can predate the performance.now() taken when play was pressed.
+  t = (t + Math.max(0, now - lastFrame) / 1000 * Number($('speed').value)) % PAGE.time.max;
+  lastFrame = now;
+  render();
+  requestAnimationFrame(frame);
+}
+
+$('prev').onclick = () => goTo(step - 1);
+$('next').onclick = () => goTo(step + 1);
+$('play').onclick = () => setPlaying(!playing);
+$('reset').onclick = reset;
+
+const toSvg = e => new DOMPoint(e.clientX, e.clientY).matrixTransform(scene.getScreenCTM().inverse());
+const hitAt = pt => hits.find(h => pt.x >= h.x && pt.x <= h.x + h.w && pt.y >= h.y && pt.y <= h.y + h.h);
+function applyDrag(e) {
+  const d = dragging, raw = d.xMin + (toSvg(e).x - d.x) / d.w * (d.xMax - d.xMin), v = Math.min(d.xMax, Math.max(d.xMin, raw));
+  if (d.drag === 'time') { setPlaying(false); t = v; render(); return; }
+  const { min, max, step: s } = PAGE.params[d.drag];
+  setParam(d.drag, Math.min(max, Math.max(min, Number((min + Math.round((v - min) / s) * s).toFixed(6)))));
+}
+scene.addEventListener('pointerdown', e => {
+  dragging = hitAt(toSvg(e)) || null;
+  if (dragging) { scene.setPointerCapture(e.pointerId); applyDrag(e); }
+});
+scene.addEventListener('pointermove', e => {
+  if (dragging) applyDrag(e);
+  else scene.style.cursor = hitAt(toSvg(e)) ? 'ew-resize' : '';
+});
+scene.addEventListener('pointerup', () => { dragging = null; });
+scene.addEventListener('pointercancel', () => { dragging = null; });
+
+// Drop focus after mouse use, so the arrow keys go back to stepping instead of moving the slider.
+document.addEventListener('pointerup', e => { if (e.target.matches('input[type=range], summary')) e.target.blur(); });
+$('speed').onchange = e => e.target.blur();
+
+document.addEventListener('keydown', e => {
+  const typing = e.target.matches('input, select');
+  if (e.key === 'ArrowRight' && !typing) goTo(step + 1);
+  else if (e.key === 'ArrowLeft' && !typing) goTo(step - 1);
+  else if (e.key === ' ' && !typing && !e.target.matches('button, summary') && PAGE.time) { e.preventDefault(); setPlaying(!playing); }
+});
+
+goTo((parseInt(location.hash.slice(1), 10) || 1) - 1);
+</script>
+</body>
+</html>

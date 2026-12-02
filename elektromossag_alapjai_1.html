@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Az elektromosság alapjai I.</title>
+<style>
+  :root { --bg: #fafaf7; --ink: #1c1c1a; --muted: #5f5f58; --line: #d9d8d0; --panel: #fff; --accent: #1f5fbf; --mark: #15803d; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font: 17px/1.4 system-ui, sans-serif; }
+
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font-size: 17px; font-weight: 600; white-space: nowrap; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { font: inherit; font-size: 15px; padding: 4px 12px; border: 1px solid #a9a89e; border-radius: 6px; background: #f1f0ea; color: inherit; cursor: pointer; }
+  button:hover { background: #e6e5dc; }
+  button[aria-current="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  :focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
+
+  #frames { flex: 1; min-height: 0; position: relative; }
+  /* visibility rather than display:none: hidden pages keep their layout and their state */
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; }
+  iframe.active { visibility: visible; }
+</style>
+</head>
+<body>
+<header>
+  <h1>6. gyakorlat – Az elektromosság alapjai I.</h1>
+  <nav id="tabs" aria-label="Feladatok"></nav>
+</header>
+<div id="frames"></div>
+<script>
+const problems = [
+  { id: 'm930', title: 'M930 – Két töltés távolsága' },
+  { id: 'm946', title: 'M946 – Töltött golyócskák fonalon' },
+  { id: 'm949', title: 'M949 – Átfolyt töltés' },
+  { id: 'm962', title: 'M962 – Erő homogén térben' },
+  { id: 'm987', title: 'M987 – Potenciálkülönbség' },
+  { id: 'm991', title: 'M991 – Síkkondenzátor feszültsége' },
+  { id: 'm1011', title: 'M1011 – Lemezek távolsága' },
+  { id: 'm998', title: 'M998 – Gyorsítás elektromos térben' },
+  { id: 'm999', title: 'M999 – Munka két úton' },
+];
+
+const tabs = document.getElementById('tabs');
+const frames = document.getElementById('frames');
+
+function show(id) {
+  for (const p of problems) {
+    const on = p.id === id;
+    p.frame.classList.toggle('active', on);
+    p.tab.setAttribute('aria-current', on);
+  }
+  // Keyboard stepping lives inside the embedded page, so hand it the focus.
+  problems.find(p => p.id === id).frame.contentWindow.focus();
+  history.replaceState(null, '', '#' + id);
+}
+
+for (const p of problems) {
+  p.tab = document.createElement('button');
+  p.tab.textContent = p.id.toUpperCase();  // eight full titles would wrap to a second row and shrink the pages
+  p.tab.title = p.title;
+  p.tab.onclick = () => show(p.id);
+  tabs.append(p.tab);
+
+  p.frame = document.createElement('iframe');
+  p.frame.src = `feladatok/6/${p.id}.html`;
+  p.frame.title = p.title;
+  p.frame.onload = () => { if (p.frame.classList.contains('active')) p.frame.contentWindow.focus(); };
+  frames.append(p.frame);
+}
+
+const start = location.hash.slice(1);
+show(problems.some(p => p.id === start) ? start : problems[0].id);
+</script>
+</body>
+</html>

@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M246 – Három erő egyensúlya</title>
+<style>
+  :root {
+    --bg: #fafaf7; --ink: #1c1c1a; --muted: #5f5f58; --line: #d9d8d0; --panel: #fff; --new: #fff3b8;
+    --blue: #1f5fbf; --orange: #c2570c; --purple: #a3268f; --green: #15803d; --red: #c0271d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 10px 14px; height: 100vh; display: flex; flex-direction: column; gap: 10px;
+         background: var(--bg); color: var(--ink); font: 17px/1.4 system-ui, sans-serif; }
+  #task { padding: 8px 14px; }
+  #task p { margin: 0; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  #left { min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  #stage { flex: 1; min-height: 0; }
+  #scene { display: block; width: 100%; height: 100%; touch-action: pan-y; }
+  #scene text { font-size: 15px; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
+  #task, #stage, #panel, #controlBox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  #controlBox summary { padding: 6px 14px; font-size: 15px; color: var(--muted); cursor: pointer; }
+
+  #panel { display: flex; flex-direction: column; min-height: 0; padding: 12px 18px; }
+  #body { flex: 1; min-height: 0; overflow-y: auto; font-family: "Latin Modern Roman", "STIX Two Text", Georgia, serif; font-size: clamp(15px, 2.9vh, 25px); }
+  #body p { margin: 0 0 .55em; }
+  #body h2 { margin: .3em 0 .25em; font: 600 1em system-ui, sans-serif; }
+  #body h2 .f { display: block; border-radius: 0; border-bottom: 1px solid var(--line); }
+  #body b { white-space: nowrap; }
+  .f { border-radius: 4px; padding: 1px 3px; transition: background-color .3s; }
+  .f.hidden { visibility: hidden; }
+  .f.new { background: var(--new); }
+  .blue { color: var(--blue); } .orange { color: var(--orange); } .purple { color: var(--purple); } .green { color: var(--green); } .red { color: var(--red); }
+  .frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; font-size: .82em; line-height: 1.15; }
+  .frac > :first-child { border-bottom: 1px solid currentColor; padding: 0 4px; }
+  .sqrt > span { border-top: 1px solid currentColor; padding: 0 2px; }
+
+  nav { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  nav button { flex: 1; }
+  #counter { color: var(--muted); font-size: 15px; white-space: nowrap; padding: 0 6px; }
+  button, select { font: inherit; padding: 5px 12px; border: 1px solid #a9a89e; border-radius: 6px; background: #f1f0ea; color: inherit; cursor: pointer; }
+  button:hover { background: #e6e5dc; }
+  button:disabled { opacity: .4; cursor: default; }
+  #next { background: var(--blue); border-color: var(--blue); color: #fff; }
+  #next:hover:not(:disabled) { background: #194f9f; }
+  :focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+
+  #controls { padding: 8px 14px; display: flex; flex-direction: column; gap: 6px; }
+  #controls:empty { display: none; }
+  #sliders { display: grid; gap: 6px 16px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  label { display: block; font-size: 15px; }
+  input[type=range] { width: 100%; display: block; }
+  #buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  #readout { font-variant-numeric: tabular-nums; font-size: 16px; min-height: 1.4em; }
+  #readout b { font-weight: 600; margin-right: 14px; white-space: nowrap; }
+
+  @media (max-width: 900px) {
+    body { height: auto; }
+    main { grid-template-columns: minmax(0, 1fr); }
+    #scene { height: auto; }
+    #body { overflow: visible; }
+  }
+</style>
+</head>
+<body>
+<header id="task">
+  <p><b>M246. feladat.</b> Egy síkban fekvő három erő hatásvonalai közös pontban metszik egymást. Az erők nagyságai F<sub>1</sub> = 3 N; F<sub>2</sub> = 4 N; F<sub>3</sub> = 5 N. a) Mi az egyensúly feltétele? b) Egyensúly esetén mekkora szögeket zárnak be egymással az erők hatásvonalai?</p>
+</header>
+<main>
+  <div id="left">
+    <div id="stage"><svg id="scene" role="img"></svg></div>
+    <details id="controlBox">
+      <summary>Vezérlők</summary>
+    <section id="controls">
+      <div id="sliders"></div>
+      <div id="buttons">
+        <button id="play">▶ Lejátszás</button>
+        <select id="speed" aria-label="Lejátszási sebesség"></select>
+        <button id="reset">Eredeti adatok</button>
+      </div>
+      <div id="readout"></div>
+    </section>
+    </details>
+  </div>
+  <section id="panel">
+    <div id="body" aria-live="polite"></div>
+    <nav>
+      <button id="prev">← Előző</button>
+      <span id="counter"></span>
+      <button id="next">Következő →</button>
+    </nav>
+  </section>
+</main>
+
+<script>
+// ---------- Helpers for the problem block ----------
+const minus = s => s.replace('-', '−');
+const num = (x, d) => minus((Math.abs(x) < 0.5 * 10 ** -d ? 0 : x).toLocaleString('hu-HU', { minimumFractionDigits: d, maximumFractionDigits: d }));
+const short = x => minus(x.toLocaleString('hu-HU', { maximumFractionDigits: 3 }));
+const frac = (top, bottom) => `<span class="frac"><span>${top}</span><span>${bottom}</span></span>`;
+const sqrt = x => `<span class="sqrt">√<span>${x}</span></span>`;
+const f = (s, html) => `<span class="f" data-s="${s}">${html}</span>`;
+const DEG = Math.PI / 180;
+
+// ===== PROBLEM START: replace everything down to PROBLEM END for each problem =====
+const sub = html => `<p style="padding-left:1em">${html}</p>`;
+// A vector: an arrow over the letter only, so a subscript can follow.
+const vec = (x, sub = '') => `<span style="display:inline-block;position:relative">${x}<span style="position:absolute;left:0;width:100%;top:-.62em;text-align:center;font-size:.62em">→</span></span>${sub}`;
+const exact = (x, d) => Math.abs(x - Number(x.toFixed(d))) < 1e-9;
+const eq = (x, d) => exact(x, d) ? '=' : '≈';
+const deg = x => exact(x, 0) ? `${Math.round(x)}°` : `${num(x, 2)}°`;
+// The force triangle: interior angle between sides a and b, opposite side c (law of cosines).
+const cosG = (a, b, c) => (a * a + b * b - c * c) / (2 * a * b);
+const gam = (a, b, c) => Math.acos(cosG(a, b, c)) / DEG;
+const ANG = p => ({ g12: gam(p.F1, p.F2, p.F3), g13: gam(p.F1, p.F3, p.F2), g23: gam(p.F2, p.F3, p.F1) });
+{
+  const a = ANG({ F1: 3, F2: 4, F3: 5 });
+  console.assert(Math.abs(180 - a.g12 - 90) < 1e-9 && Math.abs(180 - a.g13 - 126.87) < 0.01 && Math.abs(180 - a.g23 - 143.13) < 0.01, 'M246 végeredmény');
+}
+const COL = ['', 'var(--blue)', 'var(--orange)', 'var(--purple)'];
+
+// An angle mark between directions a and b (degrees, counterclockwise, y up), always the smaller side.
+// Returns the middle direction, for the label. A right angle gets a square.
+function mark(g, cx, cy, r, a, b, opts) {
+  let d = ((b - a) % 360 + 360) % 360;
+  if (d > 180) { [a, b] = [b, a]; d = 360 - d; }
+  const P = (ang, rr = r) => [cx + rr * Math.cos(ang * DEG), cy - rr * Math.sin(ang * DEG)];
+  if (Math.abs(d - 90) < 0.05) {
+    const s = r * 0.55, [x1, y1] = P(a, s), [x3, y3] = P(b, s), [x2, y2] = P(a + 45, s * Math.SQRT2);
+    g.path(`M${x1} ${y1}L${x2} ${y2}L${x3} ${y3}`, opts);
+  } else {
+    const [x1, y1] = P(a), [x2, y2] = P(b);
+    g.path(`M${x1} ${y1}A${r} ${r} 0 0 0 ${x2} ${y2}`, opts);
+  }
+  return a + d / 2;
+}
+
+const PAGE = {
+  alt: 'Három erő egy közös pontban, mellettük a belőlük összerakott zárt erőháromszög, a szögekkel.',
+  viewBox: '0 0 760 600',
+  time: null,
+  params: {
+    F1: { value: 3, min: 2.5, max: 3.5, step: 0.1, label: v => `F₁ = ${short(v)} N` },
+    F2: { value: 4, min: 3.5, max: 4.5, step: 0.1, label: v => `F₂ = ${short(v)} N` },
+    F3: { value: 5, min: 4, max: 5.5, step: 0.1, label: v => `F₃ = ${short(v)} N` },
+  },
+
+  derivation: p => {
+    const a = ANG(p), F = ['', p.F1, p.F2, p.F3].map(short);
+    const Fi = i => `F<sub>${i}</sub>`;
+    const cls = ['', 'blue', 'orange', 'purple'];
+    const vf = i => `<span class="${cls[i]}">${vec('F', `<sub>${i}</sub>`)}</span>`;
+    // α_ij = 180° − γ_ij, then γ_ij from the law of cosines (k is the opposite side), then back up.
+    const rows = (i, j, k, gv, s1, s2, s3, s4) => {
+      const c = cosG(p[`F${i}`], p[`F${j}`], p[`F${k}`]);
+      return `
+      <p>${f(s1, `<span class="red">α<sub>${i}${j}</sub></span> = 180° − γ<sub>${i}${j}</sub>`)}${f(s4, ` = 180° − ${deg(gv)} ${eq(180 - gv, 2)} <b>${deg(180 - gv)}</b>`)}</p>
+      ${sub(`${f(s2, `cos γ<sub>${i}${j}</sub> = ${frac(`${Fi(i)}² + ${Fi(j)}² − ${Fi(k)}²`, `2${Fi(i)}${Fi(j)}`)}`)}${f(s3, ` = ${frac(`${F[i]}² + ${F[j]}² − ${F[k]}²`, `2 · ${F[i]} · ${F[j]}`)} ${eq(c, 3)} ${short(c)}`)}`)}`;
+    };
+    return `
+    <p>${f(1, `<span class="green">F<sub>1</sub> = ${F[1]} N, &nbsp; F<sub>2</sub> = ${F[2]} N, &nbsp; F<sub>3</sub> = ${F[3]} N</span>`)}</p>
+    <h2>${f(2, 'a)')}</h2>
+    <p>${f(2, `${vf(1)} + ${vf(2)} + ${vf(3)} = ${vec('0')}`)}</p>
+    <h2>${f(3, 'b)')}</h2>
+    ${rows(1, 2, 3, a.g12, 3, 4, 5, 6)}
+    ${rows(1, 3, 2, a.g13, 7, 7, 8, 9)}
+    ${rows(2, 3, 1, a.g23, 10, 10, 11, 12)}`;
+  },
+
+  readout: (p, t, step) => {
+    const a = ANG(p);
+    return [[`α₁₂ = ${deg(180 - a.g12)}`, 'red'], [`α₁₃ = ${deg(180 - a.g13)}`, 'red'], [`α₂₃ = ${deg(180 - a.g23)}`, 'red']]
+      .filter((_, i) => step >= [6, 9, 12][i]);
+  },
+
+  draw(g, p, t, step) {
+    const a = ANG(p), k = 50, mag = [0, p.F1, p.F2, p.F3];
+    // F3 points down, F1 is turned from it by α13 one way, F2 by α23 the other way.
+    const th = [0, -90 + (180 - a.g13), -90 - (180 - a.g23), -90];
+    const v = i => [mag[i] * k * Math.cos(th[i] * DEG), -mag[i] * k * Math.sin(th[i] * DEG)];
+    const name = i => `F${'₀₁₂₃'[i]}`;
+
+    // The forces at their common point.
+    const O = [200, 255];
+    for (const i of [1, 2, 3]) g.arrow(O[0], O[1], O[0] + v(i)[0], O[1] + v(i)[1], { color: COL[i], label: name(i) });
+    g.circle(O[0], O[1], 5, { fill: 'var(--ink)', stroke: 'none' });
+
+    // The closed force triangle, centred on the right half.
+    const P = [[0, 0]];
+    for (const i of [1, 2]) P.push([P[P.length - 1][0] + v(i)[0], P[P.length - 1][1] + v(i)[1]]);
+    const xs = P.map(q => q[0]), ys = P.map(q => q[1]);
+    const dx = 575 - (Math.min(...xs) + Math.max(...xs)) / 2, dy = 300 - (Math.min(...ys) + Math.max(...ys)) / 2;
+    const T = P.map(([x, y]) => [x + dx, y + dy]);
+    if (step >= 2) {
+      g.arrow(...T[0], ...T[1], { color: COL[1], label: name(1) });
+      g.arrow(...T[1], ...T[2], { color: COL[2], label: name(2) });
+      g.arrow(...T[2], ...T[0], { color: COL[3], label: name(3) });
+    }
+
+    // Angle pairs: [first step, γ step, α step, directions at O, triangle vertex and its two directions, γ value].
+    const pairs = [
+      [3, 5, 6, '₁₂', th[1], th[2], T[1], th[1] + 180, th[2], a.g12],
+      [7, 8, 9, '₁₃', th[3], th[1], T[0], th[1], th[3] + 180, a.g13],
+      [10, 11, 12, '₂₃', th[2], th[3], T[2], th[2] + 180, th[3], a.g23],
+    ];
+    pairs.forEach(([s, sg, sa, ij, o1, o2, V, t1, t2, gv], n) => {
+      if (step < s) return;
+      const r = 32 + 10 * n;
+      const opts = { color: 'var(--red)', width: 2.5 };
+      const m = mark(g, O[0], O[1], r, o1, o2, opts);
+      const lx = O[0] + (r + 28) * Math.cos(m * DEG), ly = O[1] - (r + 28) * Math.sin(m * DEG) + 5;
+      g.text(lx, ly, `α${ij}`, { color: 'var(--red)', bold: true, anchor: 'middle', size: 17 });
+      if (step >= sa) g.text(lx, ly + 19, deg(180 - gv), { color: 'var(--red)', anchor: 'middle', size: 15 });
+
+      const mg = mark(g, V[0], V[1], 24, t1, t2, { color: 'var(--ink)', width: 2 });
+      const gx = V[0] + 46 * Math.cos(mg * DEG), gy = V[1] - 46 * Math.sin(mg * DEG) + 5;
+      g.text(gx, gy, `γ${ij}`, { color: 'var(--ink)', bold: true, anchor: 'middle', size: 16 });
+      if (step >= sg) g.text(gx, gy + 18, deg(gv), { color: 'var(--ink)', anchor: 'middle', size: 14 });
+    });
+  },
+};
+// ===== PROBLEM END =====
+
+// ---------- Engine: shared by every page, no per-problem edits below this line ----------
+const $ = id => document.getElementById(id);
+const scene = $('scene'), hits = [], warnings = [];
+
+function makeG(root) {
+  const add = (tag, attrs, text) => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const k in attrs) if (attrs[k] !== undefined) el.setAttribute(k, attrs[k]);
+    if (text !== undefined) el.textContent = text;
+    root.appendChild(el);
+    return el;
+  };
+  const head = (x, y, angle, size = 9) => {
+    const at = a => `L${x + size * Math.cos(a)} ${y + size * Math.sin(a)}`;
+    return `M${x} ${y}${at(angle + Math.PI - 0.45)}M${x} ${y}${at(angle + Math.PI + 0.45)}`;
+  };
+  const g = {
+    line: (x1, y1, x2, y2, { color = 'var(--ink)', width = 1.5, dash } = {}) => add('line', { x1, y1, x2, y2, stroke: color, 'stroke-width': width, 'stroke-dasharray': dash }),
+    path: (d, { color = 'var(--ink)', width = 2, fill = 'none', dash } = {}) => add('path', { d, stroke: color, 'stroke-width': width, fill, 'stroke-dasharray': dash }),
+    rect: (x, y, w, h, { fill = 'var(--muted)', stroke, width = 2, rx = 2 } = {}) => add('rect', { x, y, width: w, height: h, rx, fill, stroke, 'stroke-width': stroke ? width : undefined }),
+    circle: (x, y, r, { fill = '#fff', stroke = 'var(--ink)', width = 2.5 } = {}) => add('circle', { cx: x, cy: y, r, fill, stroke, 'stroke-width': width }),
+    text: (x, y, text, { color = 'var(--muted)', anchor = 'start', bold = false, size } = {}) => add('text', { x, y, 'text-anchor': anchor, style: `fill:${color};font-weight:${bold ? 600 : 400}${size ? `;font-size:${size}px` : ''}` }, text),
+    // A vector; vanishes below 6 units, so a zero force or speed draws nothing.
+    arrow(x1, y1, x2, y2, { color = 'var(--ink)', width = 3, label } = {}) {
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      if (len < 6) return;
+      const a = Math.atan2(y2 - y1, x2 - x1);
+      g.path(`M${x1} ${y1}L${x2} ${y2}${head(x2, y2, a)}`, { color, width });
+      if (label) g.text(x2 + 14 * Math.cos(a), y2 + 14 * Math.sin(a) + 5, label, { color, bold: true, anchor: 'middle', size: 18 });
+    },
+    // A dimension line with two heads, for lengths and durations.
+    measure(x1, y1, x2, y2, { color = 'var(--green)', label, width = 2 } = {}) {
+      const a = Math.atan2(y2 - y1, x2 - x1);
+      g.path(`M${x1} ${y1}L${x2} ${y2}${head(x2, y2, a)}${head(x1, y1, a + Math.PI)}`, { color, width });
+      if (label) g.text((x1 + x2) / 2 - 8 * Math.sin(a), (y1 + y2) / 2 + 8 * Math.cos(a) - 2, label, { color, bold: true, anchor: 'middle' });
+    },
+    // A graph. Returns { sx, sy } to place marks on it. Dragging on it moves `drag`:
+    // a parameter name, or by default the time. Use fixed yMin/yMax, so a doubled quantity looks doubled.
+    plot({ x, y, w, h, xMin = 0, xMax, yMin, yMax, xTicks = [], yTicks = [], xLabelEvery = 1, xLabel, yLabel, color = 'var(--blue)', f: curve, at, drag = PAGE.time ? 'time' : null, samples = 300 }) {
+      const sx = v => x + (v - xMin) / (xMax - xMin) * w, sy = v => y + h - (v - yMin) / (yMax - yMin) * h;
+      const zero = yMin <= 0 && yMax >= 0 ? sy(0) : y + h;
+      xTicks.forEach((v, i) => {
+        g.line(sx(v), y, sx(v), y + h, { color: 'var(--line)', width: 1 });
+        if (i % xLabelEvery === 0) g.text(sx(v), y + h + 16, short(v), { anchor: 'middle' });
+      });
+      for (const v of yTicks) {
+        g.line(x, sy(v), x + w, sy(v), { color: 'var(--line)', width: 1 });
+        g.text(x - 6, sy(v) + 5, short(v), { anchor: 'end' });
+      }
+      g.line(x, zero, x + w, zero, { width: 1 });
+      g.line(x, y, x, y + h, { width: 1 });
+      if (xLabel) g.text(x + w - 4, zero - 6, xLabel, { anchor: 'end' });
+      if (yLabel) g.text(x + 6, y + 15, yLabel, { color, bold: true });
+      if (curve) {
+        let d = '';
+        for (let i = 0; i <= samples; i++) {
+          const v = xMin + i / samples * (xMax - xMin), val = curve(v);
+          if (val < yMin - 1e-9 || val > yMax + 1e-9) warnings.push(`${yLabel || 'curve'} leaves its plot: ${val}`);
+          d += `${i ? 'L' : 'M'}${sx(v).toFixed(1)} ${sy(val).toFixed(1)}`;
+        }
+        g.path(d, { color, width: 2.5 });
+        if (at !== undefined) {
+          g.line(sx(at), y, sx(at), y + h, { dash: '3 3', width: 1 });
+          g.circle(sx(at), sy(curve(at)), 6, { fill: color, stroke: '#fff', width: 2 });
+        }
+      }
+      if (drag) hits.push({ x, y, w, h, xMin, xMax, drag });
+      return { sx, sy };
+    },
+  };
+  return g;
+}
+
+const names = Object.keys(PAGE.params || {});
+const initial = () => Object.fromEntries(names.map(n => [n, PAGE.params[n].value]));
+let p = initial(), t = 0, step = 0, playing = false, lastFrame = 0, dragging = null, timeInput = null;
+const LAST_STEP = Math.max(0, ...[...PAGE.derivation(p).matchAll(/data-s="(\d+)"/g)].map(m => Number(m[1])));
+const sliders = {};
+
+scene.setAttribute('viewBox', PAGE.viewBox || '0 0 760 600');
+scene.setAttribute('aria-label', PAGE.alt || '');
+
+function addSlider(text, attrs, onInput) {
+  const label = document.createElement('label'), span = document.createElement('span'), input = document.createElement('input');
+  span.textContent = text;
+  input.type = 'range';
+  Object.assign(input, attrs);
+  input.oninput = () => onInput(Number(input.value));
+  label.append(span, input);
+  $('sliders').append(label);
+  return { input, span };
+}
+if (PAGE.time) timeInput = addSlider('Idő: t', { min: 0, max: PAGE.time.max, step: PAGE.time.step || PAGE.time.max / 400 }, v => { setPlaying(false); t = v; render(); }).input;
+for (const n of names) {
+  const { min, max, step: s } = PAGE.params[n];
+  sliders[n] = addSlider('', { min, max, step: s }, v => setParam(n, v));
+}
+if (PAGE.time) for (const s of PAGE.time.speeds || [1]) $('speed').add(new Option(`${String(s).replace('.', ',')}×`, s));
+else { $('play').hidden = $('speed').hidden = true; }
+$('reset').hidden = !names.length;
+if (!PAGE.time && !names.length) $('controlBox').hidden = true;
+
+function render() {
+  scene.replaceChildren();
+  hits.length = 0;
+  PAGE.draw(makeG(scene), p, t, step);
+  if (timeInput) timeInput.value = t;
+  $('readout').innerHTML = (PAGE.readout ? PAGE.readout(p, t, step) : []).map(([text, color = 'ink']) => `<b style="color:var(--${color})">${text}</b>`).join('');
+}
+
+function renderStep() {
+  for (const n of names) { sliders[n].span.textContent = PAGE.params[n].label(p[n]); sliders[n].input.value = p[n]; }
+  $('counter').textContent = `${step + 1} / ${LAST_STEP + 1}`;
+  $('body').innerHTML = PAGE.derivation(p);
+  for (const el of $('body').querySelectorAll('.f')) {
+    const s = Number(el.dataset.s);
+    el.classList.toggle('hidden', s > step);
+    el.classList.toggle('new', s === step);
+  }
+  $('prev').disabled = step === 0;
+  $('next').disabled = step === LAST_STEP;
+  render();
+}
+
+function goTo(s) {
+  step = Math.max(0, Math.min(LAST_STEP, s));
+  history.replaceState(null, '', `#${step + 1}`);
+  const jump = PAGE.jumpTo && PAGE.jumpTo[step];
+  if (jump && PAGE.time) { setPlaying(false); t = jump(p); }
+  renderStep();
+}
+
+function setParam(n, v) { p = { ...p, [n]: v }; renderStep(); }
+function reset() { p = initial(); renderStep(); }
+
+function setPlaying(on) {
+  playing = on;
+  $('play').textContent = on ? '⏸ Szünet' : '▶ Lejátszás';
+  if (on) { lastFrame = performance.now(); requestAnimationFrame(frame); }
+}
+
+function frame(now) {
+  if (!playing) return;
+  // rAF's timestamp can predate the performance.now() taken when play was pressed.
+  t = (t + Math.max(0, now - lastFrame) / 1000 * Number($('speed').value)) % PAGE.time.max;
+  lastFrame = now;
+  render();
+  requestAnimationFrame(frame);
+}
+
+$('prev').onclick = () => goTo(step - 1);
+$('next').onclick = () => goTo(step + 1);
+$('play').onclick = () => setPlaying(!playing);
+$('reset').onclick = reset;
+
+const toSvg = e => new DOMPoint(e.clientX, e.clientY).matrixTransform(scene.getScreenCTM().inverse());
+const hitAt = pt => hits.find(h => pt.x >= h.x && pt.x <= h.x + h.w && pt.y >= h.y && pt.y <= h.y + h.h);
+function applyDrag(e) {
+  const d = dragging, raw = d.xMin + (toSvg(e).x - d.x) / d.w * (d.xMax - d.xMin), v = Math.min(d.xMax, Math.max(d.xMin, raw));
+  if (d.drag === 'time') { setPlaying(false); t = v; render(); return; }
+  const { min, max, step: s } = PAGE.params[d.drag];
+  setParam(d.drag, Math.min(max, Math.max(min, Number((min + Math.round((v - min) / s) * s).toFixed(6)))));
+}
+scene.addEventListener('pointerdown', e => {
+  dragging = hitAt(toSvg(e)) || null;
+  if (dragging) { scene.setPointerCapture(e.pointerId); applyDrag(e); }
+});
+scene.addEventListener('pointermove', e => {
+  if (dragging) applyDrag(e);
+  else scene.style.cursor = hitAt(toSvg(e)) ? 'ew-resize' : '';
+});
+scene.addEventListener('pointerup', () => { dragging = null; });
+scene.addEventListener('pointercancel', () => { dragging = null; });
+
+// Drop focus after mouse use, so the arrow keys go back to stepping instead of moving the slider.
+document.addEventListener('pointerup', e => { if (e.target.matches('input[type=range], summary')) e.target.blur(); });
+$('speed').onchange = e => e.target.blur();
+
+document.addEventListener('keydown', e => {
+  const typing = e.target.matches('input, select');
+  if (e.key === 'ArrowRight' && !typing) goTo(step + 1);
+  else if (e.key === 'ArrowLeft' && !typing) goTo(step - 1);
+  else if (e.key === ' ' && !typing && !e.target.matches('button, summary') && PAGE.time) { e.preventDefault(); setPlaying(!playing); }
+});
+
+goTo((parseInt(location.hash.slice(1), 10) || 1) - 1);
+</script>
+</body>
+</html>
